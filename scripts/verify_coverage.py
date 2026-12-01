@@ -233,7 +233,17 @@ def main():
             lines = s.splitlines()
             m = re.match(r'(\d+)', lines[0])
             s_num = int(m.group(1)) if m else 0
-            body = "\n".join(l for l in lines[1:] if l.strip() != '---').strip()
+            body = "\n".join(l for l in lines[1:]
+                             if l.strip() != '---' and not l.startswith('*(VISUAL CONTENT')).strip()
+
+            # Slides with diagrams/pictures: the text check below can't see the visual part,
+            # so an "(image)" waiver (= "I rendered it, inspected it, captured it") is required too.
+            if '[HAS IMAGE]' in lines[0] and body and 'No extractable text' not in body:
+                if not waived(waivers, deck_name, s_num, '(image)'):
+                    d_fail += 1
+                    failing_slides.append((deck_name, s_num, ['([HAS IMAGE] slide: visual part not verified / no "(image)" waiver)']))
+                    report.append(f'- Slide {s_num}: HAS IMAGE, needs visual check + "(image)" waiver')
+                    continue
 
             if 'No extractable text or image-only slide' in body or not body:
                 if waived(waivers, deck_name, s_num, '(image)'):

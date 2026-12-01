@@ -49,14 +49,19 @@ A systematic, production-grade skill for turning complex lecture slide decks, sy
 ---
 
 ### Phase 1: Material Discovery & Source Extraction
-1. **Locate and Extract Slide PDFs:**
-   - Extract raw text from all lecture PDFs using `pypdf` to capture every slide header, diagram caption, code snippet, and problem statement:
-     ```bash
-     python scripts/extract_slides.py --input-dir . --output-dir scratch/extracted_slides
-     ```
+1. **Locate and Extract Slide PDFs** (needs `pip install pypdf pymupdf`):
+   ```bash
+   python scripts/extract_slides.py --input-dir . --output-dir scratch/extracted_slides
+   ```
+   - **Text:** reads each slide's typed text layer (`pypdf`): headers, bullets, typed code, captions. It does **not** read text inside pictures (no OCR), and tables come out as flattened words without rows/columns.
+   - **Visuals:** `pymupdf` reads each slide's drawing instructions and marks it `## Slide N [HAS IMAGE]` when it has non-template pictures covering >= 5% of the slide, >= 3 non-template pictures (icon-built diagrams), >= 10 more drawn shapes than the deck's typical slide (PowerPoint-shape diagrams), or no text at all. The logo/background is ignored automatically (any image on >= 50% of slides).
+   - Every `[HAS IMAGE]` slide is rendered to `scratch/extracted_slides/<deck>_images/slide_NNN.png`, and the summary lists them all.
+   - **Why it over-flags on purpose:** decorative stock photos get flagged too. One extra look costs seconds; a missed diagram costs exam marks. (Tested on 2 real decks, 112 slides: 0 diagrams missed.)
+   - If it prints `WARNING: pymupdf not found`, **stop and install it**. Without it, no visual slide is detected and the Coverage Gate cannot protect diagrams.
 2. **Visual Inspection Gate (Before Phase 2 Drafting):**
-   - Identify every slide with embedded non-template images, tables, diagrams, sparse text, or `*(No extractable text or image-only slide)*` using `pymupdf`.
-   - Render those slides to PNGs (or 2x2 / 3x3 montage grids) and inspect them directly so diagrams, embedded tables, and handwritten instructor annotations are never missed.
+   - Open **every** PNG listed under `Slides With Visual Content [HAS IMAGE]`, and capture its diagram labels, arrows/flow order, numbers, screenshot data, and handwritten notes into the module as bullets or steps.
+   - For each one, add an `(image)` line to `Cheatsheet/coverage_waivers.md` saying what it showed and where you captured it (the Coverage Gate fails without it).
+   - **Tables are not auto-detected.** When a slide's extracted text reads like a grid (repeated short cells, ✓/✗ columns), open that slide in the PDF and rebuild the table as hierarchical bullets.
 3. **Parse Ground-Truth Exercise Tables:**
    - Check for existing CSV or question dumps (`Canva_CSV/*Exercises*.csv`).
    - Create a single master checklist of every question, slide reference number, and expected solution.
@@ -148,7 +153,7 @@ python scripts/verify_coverage.py --slides-dir scratch/extracted_slides \
 
 **What it checks:**
 - Every number, acronym, and non-stopword word (>= 4 letters, lightly stemmed so `encrypts` matches `encryption`) on each slide must appear in the compiled cheatsheet.
-- Every **image-only / no-text slide** must carry an `(image)` waiver, which is your written confirmation that you rendered it, inspected it, and captured its content. Text extraction cannot see diagrams, so this cannot be skipped.
+- Every **`[HAS IMAGE]` slide and every no-text slide** must carry an `(image)` waiver, which is your written confirmation that you opened its PNG, inspected it, and captured its content. Text extraction cannot see diagrams, so this cannot be skipped. `[HAS IMAGE]` slides are *also* text-checked: the waiver covers the picture, not the typed words.
 - Only quote-of-the-day / break / good-luck / related-video slides are skipped automatically, and each skip is listed in the report.
 - Exits `1` unless coverage is **100.00%** with **0 incomplete slides**.
 

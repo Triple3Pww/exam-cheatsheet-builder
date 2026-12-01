@@ -163,7 +163,7 @@ def audit_slides_parity(slides_dir: Path, target_files: list, strict_slides: boo
             hdr = lines[0]
             num_m = re.match(r'(\d+)', hdr)
             s_num = int(num_m.group(1)) if num_m else 0
-            body = "\n".join(lines[1:]).strip()
+            body = "\n".join(l for l in lines[1:] if not l.startswith('*(VISUAL CONTENT')).strip()
             if "[POTENTIAL EXERCISE / QUESTION]" in hdr:
                 flagged_exs.append(s_num)
             if "No extractable text or image-only slide" in body:
