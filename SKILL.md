@@ -1,7 +1,7 @@
 ---
 name: exam-cheatsheet-builder
 description: >-
-  Builds, formats, verifies, audits, and exports exhaustive, high-yield exam cheatsheets and revision materials from lecture slides, PDFs, and exercise banks. Enforces strict zero-table formatting (Canva clipboard ready), zero LaTeX dollar signs (preventing clipboard text doubling bugs), punchy single-sentence explanations, step-by-step arithmetic calculations, ~1,200-line (1-page) to ~2,500-line (2-page) master markdown depth targets, automated assembly, inter-step slide parity & regression audit scripts, and zero-loss fixed-page A4 PDF packing (default 1 page, minimum 3.0pt font via binary-searched font sizing). Use whenever creating or updating exam cheatsheets, study guides, formula cards, slide solution banks, or printable cram-sheet PDFs ("make this md a 1-page PDF", "make this md a 2-page PDF", "fit all of it on N pages", "ทำชีทสอบ", "ย่อให้เหลือ 1 หน้า").
+  Builds, formats, verifies, audits, and exports exhaustive, high-yield exam cheatsheets and revision materials from lecture slides, PDFs, and exercise banks. Enforces strict zero-table formatting (Canva clipboard ready), zero LaTeX dollar signs (preventing clipboard text doubling bugs), punchy single-sentence explanations, step-by-step arithmetic calculations, ~1,200-line (1-page) to ~2,500-line (2-page) master markdown depth targets, automated assembly, inter-step slide parity & regression audit scripts, a mandatory 100% content-coverage gate (every slide term verified in the cheatsheet), and mandatory zero-loss fixed-page A4 PDF packing (default 1 page, minimum 3.0pt font via binary-searched font sizing). Use whenever creating or updating exam cheatsheets, study guides, formula cards, slide solution banks, or printable cram-sheet PDFs ("make this md a 1-page PDF", "make this md a 2-page PDF", "fit all of it on N pages", "ทำชีทสอบ", "ย่อให้เหลือ 1 หน้า").
 ---
 
 # Exam Cheatsheet Builder
@@ -40,8 +40,11 @@ A systematic, production-grade skill for turning complex lecture slide decks, sy
   |-- Gate 3->4: Audit every intermediate step & slide number against source slides before assembly
 [Phase 4: Assembly]    --> Automatically build MASTER, ALL-IN-ONE, and EXERCISE BANK compilations
 [Phase 5: Audit]       --> Run automated regex + slide-parity audit (0 tables, 0 dollars, 100% slide match)
-[Phase 6: PDF Export]  --> Pack compiled .md into fixed N-page A4 PDF (default 2 pages) with 0 missing tokens
+  |-- Gate 5->6: 100% CONTENT-COVERAGE GATE -- every slide term is in the cheatsheet or waived with a reason
+[Phase 6: PDF Export]  --> ALWAYS pack compiled .md into fixed N-page A4 PDF (default 1 page) with 0 missing tokens
 ```
+
+**Two gates together prove zero loss end to end:** the Coverage Gate proves *slides -> cheatsheet* is 100%; the Phase 6 completeness check proves *cheatsheet -> PDF* is 100%. A run is not done until both pass.
 
 ---
 
@@ -119,7 +122,7 @@ python scripts/assemble_cheatsheet.py --input-dir Cheatsheet/
 Run the automated verification script to validate every file against formatting constraints, exercise step structure, and slide-by-slide parity before delivering to the user:
 
 ```bash
-python scripts/audit_cheatsheet.py --dir Cheatsheet/ --slides-dir scratch/extracted_slides
+python scripts/audit_cheatsheet.py --dir Cheatsheet/ --slides-dir scratch/extracted_slides --strict-slides
 ```
 
 **Verification Checklist:**
@@ -129,11 +132,43 @@ python scripts/audit_cheatsheet.py --dir Cheatsheet/ --slides-dir scratch/extrac
 - [ ] Every non-boilerplate slide's key technical terms, numbers, units, and diagram/handwritten values match the cheatsheet (`--slides-dir` audit).
 - [ ] No dropped or shadowed exercises.
 - [ ] Compiled `MASTER_EXAM_CHEATSHEET.md` meets depth target (~2,500 lines for full multi-lecture courses, unless user requests a shorter summary or fewer decks).
+- [ ] Always pass `--strict-slides` so numeric/acronym gaps fail the audit instead of printing `[INFO]`.
 
 ---
 
-### Phase 6: Zero-Loss Fixed-Page A4 PDF Export (Optional / On Request)
-When the user asks for a printable N-page PDF (e.g., "make this md a 1-page PDF", "fit all of it on 1 page", "ทำชีทสอบ", "ย่อให้เหลือ 1 หน้า"), pack the compiled Markdown into an N-page A4 PDF with **zero information loss** using `scripts/build_cheatsheet_pdf.py`:
+### Gate 5->6: 100% Content-Coverage Verification (Mandatory)
+**Why:** The Phase 5 slide-parity audit only checks numbers and ALL-CAPS acronyms, so a dropped concept like "Kerckhoffs" or "avalanche effect" passes silently. This gate checks **every content term on every slide** against the compiled cheatsheet, so "100% of the content is in the cheatsheet" is measured, not assumed.
+
+```bash
+python scripts/verify_coverage.py --slides-dir scratch/extracted_slides \
+    --cheatsheet Cheatsheet/MASTER_EXAM_CHEATSHEET.md \
+    --waivers Cheatsheet/coverage_waivers.md \
+    --report scratch/coverage_report.md
+```
+
+**What it checks:**
+- Every number, acronym, and non-stopword word (>= 4 letters, lightly stemmed so `encrypts` matches `encryption`) on each slide must appear in the compiled cheatsheet.
+- Every **image-only / no-text slide** must carry an `(image)` waiver, which is your written confirmation that you rendered it, inspected it, and captured its content. Text extraction cannot see diagrams, so this cannot be skipped.
+- Only quote-of-the-day / break / good-luck / related-video slides are skipped automatically, and each skip is listed in the report.
+- Exits `1` unless coverage is **100.00%** with **0 incomplete slides**.
+
+**Fixing a failure:** for each missing term, either (a) **add the fact to the cheatsheet** (the default; this is what the gate exists for), or (b) waive it in `Cheatsheet/coverage_waivers.md` **only** when it is truly not exam content, with the reason after ` -- `:
+```markdown
+- Lecture3 slide 12: (image) -- Feistel round diagram inspected, captured in Exercise 3.4
+- Lecture3 slide 7: instructor, office, hours -- admin info, not exam content
+- * slide *: copyright, reserved -- footer on every slide
+```
+- Never waive a term just to make the gate pass. Waiving a real concept reintroduces the exact loss this gate prevents.
+- Re-run until `[COVERAGE PASSED]`, then re-run Phase 4 assembly if you edited modules, and re-run the gate on the fresh MASTER.
+- Delete any waiver the script flags as `[WARN] ... matched nothing (stale?)`.
+- Thai-script words are not auto-tokenized. Check Thai-only slide text visually and waive it as `(image)` with a note.
+
+**Report to the user:** `Coverage: 100.00% | N content terms | X in cheatsheet | Y waived`, plus the list of waived terms so they can see what was left out and why.
+
+---
+
+### Phase 6: Zero-Loss Fixed-Page A4 PDF Export (Mandatory)
+**Always** finish by packing the compiled Markdown into an N-page A4 PDF with **zero information loss** using `scripts/build_cheatsheet_pdf.py`. Do this even if the user didn't ask for a PDF: the printable sheet is the deliverable, and its completeness check is the second half of the zero-loss proof. Use the user's page budget when given ("make this md a 1-page PDF", "fit all of it on 2 pages", "ย่อให้เหลือ 1 หน้า"); otherwise default to `--pages 1`, and step up to `--pages 2` only when 1 page cannot fit at the `3.0pt` floor:
 
 ```bash
 python scripts/build_cheatsheet_pdf.py Cheatsheet/MASTER_EXAM_CHEATSHEET.md --pages 1
@@ -154,7 +189,8 @@ python scripts/build_cheatsheet_pdf.py Cheatsheet/MASTER_EXAM_CHEATSHEET.md --pa
 - `--drop-blockquotes`: Omit `>` meta notes (e.g., Canva copy-paste banners) ONLY when they hold no exam facts—always report to the user what was dropped.
 
 **Post-Export Verification & User Handoff:**
-- Confirm `completeness: X source tokens, 0 missing` before reporting success.
+- Confirm `completeness: X source tokens, 0 missing` before reporting success. A non-zero count or exit `1` means the run is **not done**: fix it (more pages, `--cols 6`, or tighter source) and rebuild.
+- If `--drop-blockquotes` was used, first confirm the dropped `>` notes hold no slide content (re-run the Coverage Gate against the cheatsheet with the blockquotes removed), so the PDF is still 100% of the slide content.
 - Render a 300-dpi crop via `pymupdf` (`page.get_pixmap(dpi=300, clip=Rect(...))`) and visually inspect to catch glyph/CSS glitches.
 - Tell the user the **final font size** (e.g., `3.49pt`), page orientation (**A4 landscape** or **portrait**), and instruct them to print at **100% / Actual size** (fit-to-page shrinks text further).
 
